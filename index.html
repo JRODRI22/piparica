@@ -135,13 +135,14 @@ html{-webkit-tap-highlight-color:transparent}button,a,label{touch-action:manipul
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 /* La pipa que se abre: corre una vez y se queda en la toma final */
 const film=$('#film'),v=$('#vid'),fin=()=>{film.classList.remove('abre');film.classList.add('fin');$('#otra').textContent='Abrir otra pipa'};
-/* Sonido: solo suena si la persona toca la pipa. Va medido para el video a velocidad .8 */
+/* Sonido: intenta sonar solo; si el navegador lo bloquea, el primer toque lo activa. Va medido para el video a velocidad .8 */
 let ac,buf,nota,conSon=true;try{conSon=localStorage.getItem('piparica-sonido')!=='no'}catch{}
-const carga=()=>{const A=window.AudioContext||window.webkitAudioContext;if(!A)return Promise.reject();ac??=new A();ac.resume();return buf??=fetch('pipa.mp3').then(r=>r.arrayBuffer()).then(b=>new Promise((s,n)=>ac.decodeAudioData(b,s,n))).catch(e=>{buf=null;throw e})};
+const bajada=fetch('pipa.mp3');bajada.catch(()=>{});
+const carga=()=>{const A=window.AudioContext||window.webkitAudioContext;if(!A)return Promise.reject();ac??=new A();ac.resume();return buf??=bajada.then(r=>r.arrayBuffer()).then(b=>new Promise((s,n)=>ac.decodeAudioData(b,s,n))).catch(e=>{buf=Promise.reject(e);throw e})};
 const calla=()=>{try{nota?.stop()}catch{}nota=null};
-const suena=()=>{if(!conSon)return;carga().then(b=>{if(v.paused||!conSon)return;const pos=v.currentTime/v.playbackRate;if(pos>b.duration-.2)return;calla();nota=ac.createBufferSource();nota.buffer=b;nota.connect(ac.destination);nota.start(0,pos)}).catch(()=>{})};
+const suena=()=>{if(!conSon)return;carga().then(b=>{if(v.paused||!conSon||ac.state!=='running')return;const pos=v.currentTime/v.playbackRate;if(pos>b.duration-.2)return;calla();nota=ac.createBufferSource();nota.buffer=b;nota.connect(ac.destination);nota.start(0,pos)}).catch(()=>{})};
 v.addEventListener('ended',fin);v.addEventListener('error',fin);
-const abre=toque=>{calla();film.classList.remove('fin','casi');film.classList.add('abre');v.currentTime=0;v.playbackRate=.8;if(toque&&conSon)carga().catch(()=>{});v.play().then(()=>{if(toque)suena()}).catch(fin)};
+const abre=toque=>{calla();film.classList.remove('fin','casi');film.classList.add('abre');v.currentTime=0;v.playbackRate=.8;if(conSon)carga().catch(()=>{});v.play().then(suena).catch(fin)};
 let ya=false,tocada=false;
 if(still||navigator.connection?.saveData)fin();else {/* La pipa espera cerrada, se mueve un poco y luego se abre despacio */
  const va=()=>{if(ya)return;ya=true;film.classList.add('casi');setTimeout(()=>{film.classList.remove('casi');if(tocada)return;abre();setTimeout(()=>{if(v.currentTime<.05)fin()},4000)},2600)};
@@ -149,6 +150,10 @@ if(still||navigator.connection?.saveData)fin();else {/* La pipa espera cerrada, 
 $('#son').setAttribute('aria-pressed',conSon);
 $('#otra').addEventListener('click',()=>{tocada=true;ya=true;if(!still)abre(true)});film.addEventListener('click',e=>{if(!e.target.closest('.ct')&&!film.classList.contains('abre'))$('#otra').click()});
 $('#son').addEventListener('click',()=>{conSon=!conSon;$('#son').setAttribute('aria-pressed',conSon);try{localStorage.setItem('piparica-sonido',conSon?'si':'no')}catch{}if(!conSon)calla();else if(!v.paused)suena()});
+/* Primer toque en cualquier parte: habilita el audio y se une a la apertura en el punto exacto */
+const primer=e=>{if(e.type==='keydown'&&e.key==='Escape')return;for(const n of['pointerup','touchend','keydown'])removeEventListener(n,primer,true);
+ if(!conSon||e.target.closest?.('.ct,.film'))return;const enlace=e.target.closest?.('a,button,input,label');carga().then(()=>ac.resume()).then(()=>{if(!enlace&&!nota&&!v.paused&&film.classList.contains('abre')&&film.getBoundingClientRect().bottom>80)suena()}).catch(()=>{})};
+for(const n of['pointerup','touchend','keydown'])addEventListener(n,primer,true);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)calla()});
 
 $('#tipo').innerHTML=['Mi casa','Supermercado','Licorera','Bar','Restaurante'].map((t,i)=>`<label><input type="radio" name="tipo" id="tipo${i}" value="${t}"${i?'':' checked'}><span>${t}</span></label>`).join('');
